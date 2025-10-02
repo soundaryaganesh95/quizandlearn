@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Online Quiz & Learning App</title>
+<style>
+  body { font-family: Arial, sans-serif; padding: 20px; background: #89d604; }
+  h1 { text-align: center; }
+  #quizContainer { max-width: 600px; margin: 0 auto; }
+  .question-card { background: #9a5656; padding: 15px; border-radius: 5px; margin-bottom: 15px; border: 1px solid #30bc89; }
+  .options button { display: block; margin: 5px 0; padding: 8px; width: 100%; cursor: pointer; border-radius: 3px; }
+  .selected { background: #094789; }
+  #timer { font-weight: bold; margin-bottom: 10px; }
+  #score { font-weight: bold; margin-top: 15px; }
+</style>
+</head>
+<body>
+
+<h1>Online Quiz & Learning App</h1>
+<div id="quizContainer">
+  <div id="timer">Time Left: 60s</div>
+  <div id="questionCard" class="question-card"></div>
+  <button id="submitBtn">Submit Answer</button>
+  <div id="score"></div>
+</div>
+
+<script>
+  // Question & Quiz classes
+  class Question {
+    constructor(text, options, answer){
+      this.text = text;
+      this.options = options;
+      this.answer = answer;
+    }
+  }
+
+  class Quiz {
+    constructor(questions){
+      this.questions = questions;
+      this.currentIndex = Number(sessionStorage.getItem('currentIndex')) || 0;
+      this.score = Number(sessionStorage.getItem('score')) || 0;
+      this.userAnswers = JSON.parse(sessionStorage.getItem('userAnswers')) || [];
+    }
+
+    getCurrentQuestion(){ return this.questions[this.currentIndex]; }
+
+    answerCurrent(option){
+      this.userAnswers[this.currentIndex] = option;
+      if(option === this.getCurrentQuestion().answer) this.score++;
+      this.currentIndex++;
+      this.saveProgress();
+    }
+
+    saveProgress(){
+      sessionStorage.setItem('currentIndex', this.currentIndex);
+      sessionStorage.setItem('score', this.score);
+      sessionStorage.setItem('userAnswers', JSON.stringify(this.userAnswers));
+    }
+
+    resetProgress(){
+      this.currentIndex = 0;
+      this.score = 0;
+      this.userAnswers = [];
+      sessionStorage.clear();
+    }
+  }
+
+  // DOM Elements
+  const questionCard = document.getElementById('questionCard');
+  const submitBtn = document.getElementById('submitBtn');
+  const scoreEl = document.getElementById('score');
+  const timerEl = document.getElementById('timer');
+
+  let selectedOption = null;
+  let countdown = 60; // seconds
+  let timerInterval;
+
+  // Fallback questions
+  const fallbackQuestions = [
+    {question:"What is 2+2?", options:["3","4","5","6"], answer:"4"},
+    {question:"Capital of France?", options:["Paris","London","Berlin","Rome"], answer:"Paris"},
+    {question:"HTML stands for?", options:["Hyper Text","High Text","Home Text","Hyper Tool"], answer:"Hyper Text"}
+  ];
+
+  // Load quiz questions from API or fallback
+  async function loadQuestions(){
+    try{
+      const res = await fetch('https://opentdb.com/api.php?amount=3&type=multiple');
+      const data = await res.json();
+      return data.results.map(q => {
+        const options = [...q.incorrect_answers, q.correct_answer];
+        return new Question(q.question, shuffleArray(options), q.correct_answer);
+      });
+    }catch(err){
+      console.warn('API failed, using fallback', err);
+      return fallbackQuestions.map(q => new Question(q.question, q.options, q.answer));
+    }
+  }
+
+  function shuffleArray(arr){ return arr.sort(()=>Math.random()-0.5); }
+
+  async function initQuiz(){
+    const questions = await loadQuestions();
+    window.quiz = new Quiz(questions);
+    renderQuestion();
+    startTimer();
+  }
+
+  function renderQuestion(){
+    if(quiz.currentIndex >= quiz.questions.length){
+      endQuiz();
+      return;
+    }
+    const q = quiz.getCurrentQuestion();
+    questionCard.innerHTML = `<h3>${q.text}</h3><div class="options">${q.options.map(o=>`<button class="option-btn">${o}</button>`).join('')}</div>`;
+    selectedOption = null;
+  }
+
+  // Event delegation for options
+  questionCard.addEventListener('click', e=>{
+    if(e.target.classList.contains('option-btn')){
+      document.querySelectorAll('.option-btn').forEach(b=>b.classList.remove('selected'));
+      e.target.classList.add('selected');
+      selectedOption = e.target.textContent;
+    }
+  });
+
+  // Submit answer
+  submitBtn.addEventListener('click', ()=>{
+    if(!selectedOption){ alert('Select an option!'); return; }
+    quiz.answerCurrent(selectedOption);
+    renderQuestion();
+  });
+
+  function startTimer(){
+    timerEl.textContent = `Time Left: ${countdown}s`;
+    timerInterval = setInterval(()=>{
+      countdown--;
+      timerEl.textContent = `Time Left: ${countdown}s`;
+      if(countdown<=0){
+        clearInterval(timerInterval);
+        endQuiz();
+      }
+    }, 1000);
+  }
+
+  function endQuiz(){
+    clearInterval(timerInterval);
+    questionCard.innerHTML = `<h2>Quiz Completed!</h2><p>Your Score: ${quiz.score} / ${quiz.questions.length}</p>`;
+    submitBtn.disabled = true;
+
+    // Save high score in localStorage
+    const highScore = Number(localStorage.getItem('highScore')) || 0;
+    if(quiz.score > highScore){
+      localStorage.setItem('highScore', quiz.score);
+      scoreEl.textContent = `New High Score: ${quiz.score}`;
+    }else{
+      scoreEl.textContent = `High Score: ${highScore}`;
+    }
+  }
+
+  initQuiz();
+</script>
+
+</body>
+</html>
